@@ -1,32 +1,54 @@
-name: Deploy Stage Pipeline
+name: Build Once and Promote Image
 
 on:
   push:
     branches: [dev, staging, main]
 
 jobs:
-  deploy:
+  build-and-promote:
     runs-on: self-hosted
+    env:
+      IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/stage-lab
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
     steps:
-      - name: Deploy matching stage on Ubuntu
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push image on dev
+        if: github.ref_name == 'dev'
+        run: |
+          docker build -t $IMAGE_NAME:${{ github.sha }} -t $IMAGE_NAME:dev .
+          docker push $IMAGE_NAME:${{ github.sha }}
+          docker push $IMAGE_NAME:dev
+
+      - name: Promote image to staging
+        if: github.ref_name == 'staging'
+        run: |
+          docker pull $IMAGE_NAME:dev
+          docker tag $IMAGE_NAME:dev $IMAGE_NAME:staging
+          docker push $IMAGE_NAME:staging
+
+      - name: Promote image to prod
+        if: github.ref_name == 'main'
+        run: |
+          docker pull $IMAGE_NAME:staging
+          docker tag $IMAGE_NAME:staging $IMAGE_NAME:prod
+          docker push $IMAGE_NAME:prod
+
+      - name: Deploy matching stage container
         run: |
           STAGE_ROOT="$HOME/stage-lab"
-          BRANCH="${GITHUB_REF_NAME}"
-
-          case "$BRANCH" in
-            dev)
-              cd "$STAGE_ROOT/dev"
-              git pull origin dev
-              docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d --build app-dev
-              ;;
-            staging)
-              cd "$STAGE_ROOT/staging"
-              git pull origin staging
-              docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d --build app-staging
-              ;;
-            main)
-              cd "$STAGE_ROOT/prod"
-              git pull origin main
-              docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d --build app-prod
-              ;;
+          case "${{ github.ref_name }}" in
+            dev)     SERVICE="app-dev" ;;
+            staging) SERVICE="app-staging" ;;
+            main)    SERVICE="app-prod" ;;
           esac
+
+          docker compose -f "$STAGE_ROOT/docker-compose.yml" pull $SERVICE
+          docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d $SERVICE
