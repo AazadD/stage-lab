@@ -1,4 +1,4 @@
-name: Build Once and Promote Image
+name: Local Build and Promote Pipeline
 
 on:
   push:
@@ -7,39 +7,24 @@ on:
 jobs:
   build-and-promote:
     runs-on: self-hosted
-    env:
-      IMAGE_NAME: ${{ secrets.DOCKERHUB_USERNAME }}/stage-lab
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Build and push image on dev
+      - name: Build local image on dev
         if: github.ref_name == 'dev'
         run: |
-          docker build -t $IMAGE_NAME:${{ github.sha }} -t $IMAGE_NAME:dev .
-          docker push $IMAGE_NAME:${{ github.sha }}
-          docker push $IMAGE_NAME:dev
+          docker build -t stage-lab:${{ github.sha }} -t stage-lab:dev .
 
-      - name: Promote image to staging
+      - name: Promote local image to staging
         if: github.ref_name == 'staging'
         run: |
-          docker pull $IMAGE_NAME:dev
-          docker tag $IMAGE_NAME:dev $IMAGE_NAME:staging
-          docker push $IMAGE_NAME:staging
+          docker tag stage-lab:dev stage-lab:staging
 
-      - name: Promote image to prod
+      - name: Promote local image to prod
         if: github.ref_name == 'main'
         run: |
-          docker pull $IMAGE_NAME:staging
-          docker tag $IMAGE_NAME:staging $IMAGE_NAME:prod
-          docker push $IMAGE_NAME:prod
+          docker tag stage-lab:staging stage-lab:prod
 
       - name: Deploy matching stage container
         run: |
@@ -50,5 +35,10 @@ jobs:
             main)    SERVICE="app-prod" ;;
           esac
 
-          docker compose -f "$STAGE_ROOT/docker-compose.yml" pull $SERVICE
           docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d $SERVICE
+
+      - name: Clean up old dangling Docker images
+        if: always()
+        run: |
+          docker image prune -f
+          docker builder prune -f --filter "until=24h"
