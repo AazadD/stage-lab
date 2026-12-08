@@ -1,0 +1,32 @@
+name: Deploy Stage Pipeline
+
+on:
+  push:
+    branches: [dev, staging, main]
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    steps:
+      - name: Deploy matching stage on Ubuntu
+        run: |
+          STAGE_ROOT="$HOME/stage-lab"
+          BRANCH="${GITHUB_REF_NAME}"
+
+          case "$BRANCH" in
+            dev)
+              cd "$STAGE_ROOT/dev"
+              git pull origin dev
+              docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d --build app-dev
+              ;;
+            staging)
+              cd "$STAGE_ROOT/staging"
+              git pull origin staging
+              docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d --build app-staging
+              ;;
+            main)
+              cd "$STAGE_ROOT/prod"
+              git pull origin main
+              docker compose -f "$STAGE_ROOT/docker-compose.yml" up -d --build app-prod
+              ;;
+          esac
