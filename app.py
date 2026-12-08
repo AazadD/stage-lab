@@ -7,6 +7,6 @@ app = FastAPI()
 def read_root():
     return {
         "stage": os.getenv("APP_ENV", "unknown"),
-        "version": "v2.0-beta",
+        "version": "v3.0-runner-test",
         "message": "Initial release"
     }
